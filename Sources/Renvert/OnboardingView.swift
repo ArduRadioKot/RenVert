@@ -123,12 +123,11 @@ struct ConfirmationView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        Group {
+        ScrollView {
             if let pending = model.pendingConfirmation {
                 ConversionPrompt(pending: pending)
                     .id(pending.id)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: 340)
+                    .frame(maxWidth: .infinity)
                     .background {
                         GeometryReader { proxy in
                             Color.clear.preference(key: ConfirmationHeightKey.self, value: proxy.size.height)
@@ -137,7 +136,7 @@ struct ConfirmationView: View {
             } else {
                 Text(L("No pending conversion"))
                     .foregroundStyle(.secondary)
-                    .frame(width: 340, height: 80)
+                    .frame(maxWidth: .infinity, minHeight: 80)
             }
         }
         .onPreferenceChange(ConfirmationHeightKey.self) { height in

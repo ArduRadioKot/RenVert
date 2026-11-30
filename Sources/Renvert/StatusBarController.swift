@@ -111,7 +111,7 @@ final class StatusBarController: NSObject {
             guard let self, let panel, event.window !== panel else { return event }
             // Let the status button handle its own click, including immediate reopens.
             if event.type == .leftMouseDown,
-               self.statusPlacement?.0.contains(NSEvent.mouseLocation) == true { return event }
+               self.statusPlacement?.anchor.contains(NSEvent.mouseLocation) == true { return event }
             // Defer so this callback is not still on the stack when the monitor is removed,
             // and so the destination receives the press before the panel closes.
             DispatchQueue.main.async {
@@ -142,7 +142,7 @@ final class StatusBarController: NSObject {
     private func dismissIfPointerIsOutside() {
         guard let panel else { return }
         let pointer = NSEvent.mouseLocation
-        if NSEvent.pressedMouseButtons & 1 != 0, statusPlacement?.0.contains(pointer) == true {
+        if NSEvent.pressedMouseButtons & 1 != 0, statusPlacement?.anchor.contains(pointer) == true {
             return
         }
         let inside = panel.frame.contains(pointer)
@@ -183,10 +183,12 @@ final class StatusBarController: NSObject {
 
     private static let panelCornerRadius: CGFloat = 16
 
-    private var statusPlacement: (NSRect, NSScreen)? {
-        guard let button = item?.button, let window = button.window,
-              let screen = window.screen ?? NSScreen.main else { return nil }
-        return (window.convertToScreen(button.convert(button.bounds, to: nil)), screen)
+    var statusPlacement: (anchor: NSRect, screen: NSScreen)? {
+        guard let item, item.isVisible, let button = item.button, let window = button.window,
+              let screen = window.screen else { return nil }
+        let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
+        guard screen.frame.intersects(anchor) else { return nil }
+        return (anchor, screen)
     }
 
     /// A fractional window size leaves a 1px black edge on a clear panel.

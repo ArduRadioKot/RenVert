@@ -51,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var onboardingWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var confirmPanel: NSPanel?
+    private var confirmationContentHeight: CGFloat = 376
     private var observers: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -73,6 +74,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(forName: .renvertConfirmationHeight, object: nil, queue: .main) { [weak self] note in
             let height = note.object as? CGFloat ?? 0
             Task { @MainActor in self?.resizeConfirmation(height: height) }
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let panel = self.confirmPanel, panel.isVisible else { return }
+                self.positionConfirmation(panel)
+            }
         }
         NotificationCenter.default.addObserver(forName: .renvertKeepStatusVisible, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
@@ -187,7 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel = existing
         } else {
             panel = ConfirmationPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 340, height: 280),
+                contentRect: NSRect(x: 0, y: 0, width: ConfirmationPanel.preferredWidth, height: confirmationContentHeight),
                 styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
@@ -197,33 +204,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel.hidesOnDeactivate = false
             panel.isReleasedWhenClosed = false
             panel.hasShadow = true
-            panel.isOpaque = false
-            panel.backgroundColor = .clear
-            install(ConfirmationView(), in: panel, chromeless: true, cornerRadius: 22)
+            panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient]
+            install(ConfirmationView(), in: panel, chromeless: true, cornerRadius: ConfirmationPanel.cornerRadius)
             confirmPanel = panel
         }
-        if let screen = NSScreen.main {
-            let frame = screen.visibleFrame
-            panel.setFrameOrigin(NSPoint(
-                x: frame.maxX - panel.frame.width - 16,
-                y: frame.maxY - panel.frame.height - 12
-            ))
-        }
+        positionConfirmation(panel)
         panel.orderFrontRegardless()
+        GlassHost.clearFrame(of: panel, cornerRadius: ConfirmationPanel.cornerRadius)
     }
 
     private func resizeConfirmation(height: CGFloat) {
-        guard let panel = confirmPanel, height > 1 else { return }
-        let width: CGFloat = 340
-        let screen = panel.screen ?? NSScreen.main
-        let visible = screen?.visibleFrame ?? panel.frame
-        var frame = panel.frame
-        let top = frame.height > 1 ? frame.maxY : visible.maxY - 12
-        frame.size = NSSize(width: width, height: height)
-        frame.origin.x = min(max(visible.maxX - width - 16, visible.minX + 8), visible.maxX - width - 8)
-        frame.origin.y = min(max(top - height, visible.minY + 8), visible.maxY - height - 12)
-        panel.setFrame(frame, display: true)
-        GlassHost.clearFrame(of: panel, cornerRadius: 22)
+        guard let panel = confirmPanel, height > 1, height.isFinite else { return }
+        confirmationContentHeight = height
+        positionConfirmation(panel)
+    }
+
+    private func positionConfirmation(_ panel: NSPanel) {
+        let placement = statusBar.statusPlacement
+        guard let screen = placement?.screen ?? NSScreen.main ?? panel.screen else { return }
+        let visible = screen.visibleFrame
+        let margin: CGFloat = 8
+        let scale = screen.backingScaleFactor
+        let width = min(ConfirmationPanel.preferredWidth, max(1, visible.width - margin * 2))
+        let preferredX = placement.map { $0.anchor.midX - width / 2 } ?? visible.maxX - width - 16
+        let x = min(max(preferredX, visible.minX + margin), visible.maxX - width - margin)
+        let preferredTop = placement.map { $0.anchor.minY - 6 } ?? visible.maxY - 12
+        let top = min(preferredTop, visible.maxY - margin)
+        let availableHeight = max(1, top - visible.minY - margin)
+        let height = min((confirmationContentHeight * scale).rounded(.up) / scale, availableHeight)
+        // Keep the top attached to the menu bar as the prompt expands or collapses.
+        let frame = NSRect(x: (x * scale).rounded() / scale, y: top - height, width: width, height: height)
+        if frame != panel.frame {
+            panel.setFrame(frame, display: panel.isVisible)
+            GlassHost.clearFrame(of: panel, cornerRadius: ConfirmationPanel.cornerRadius)
+        }
     }
 
     private func makeWindow<Content: View>(
@@ -263,6 +277,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 private final class ConfirmationPanel: NSPanel {
+    static let preferredWidth: CGFloat = 340
+    static let cornerRadius: CGFloat = 22
+
     override var canBecomeKey: Bool { true }
     override var isOpaque: Bool {
         get { false }
