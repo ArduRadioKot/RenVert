@@ -161,7 +161,7 @@ struct FolderSettingsView: View {
                 HStack {
                     Spacer(minLength: 0)
                     Button(L("Add Folder…")) { pickFolder() }
-                        .glassButton()
+                        .buttonStyle(.bordered)
                 }
             } footer: {
                 Text(L("Renvert only watches these folders. Drag more in, or grant access when macOS asks."))
@@ -274,42 +274,62 @@ struct ConversionSettingsView: View {
 
     var body: some View {
         Form {
-            Slider(value: Binding(
-                get: { model.settings.conversion.jpegQuality },
-                set: { value in model.updateSettings { $0.conversion.jpegQuality = value } }
-            ), in: 0.3...1) {
-                Text(L("JPEG quality"))
+            Section {
+                qualityRow(L("JPEG quality"), value: qualityBinding(\.jpegQuality))
+                qualityRow(L("WebP quality"), value: qualityBinding(\.webpQuality))
             }
-            Slider(value: Binding(
-                get: { model.settings.conversion.webpQuality },
-                set: { value in model.updateSettings { $0.conversion.webpQuality = value } }
-            ), in: 0.3...1) {
-                Text(L("WebP quality"))
+            Section {
+                Toggle(L("Preserve metadata when the format allows it"), isOn: Binding(
+                    get: { model.settings.conversion.preserveMetadata },
+                    set: { value in model.updateSettings { $0.conversion.preserveMetadata = value } }
+                ))
+                Toggle(L("Use hardware acceleration"), isOn: Binding(
+                    get: { model.settings.conversion.hardwareAcceleration },
+                    set: { value in model.updateSettings { $0.conversion.hardwareAcceleration = value } }
+                ))
+                Toggle(L("Offer to convert new files whose extension does not match their contents"), isOn: Binding(
+                    get: { model.settings.conversion.convertMismatchedNewFiles },
+                    set: { value in model.updateSettings { $0.conversion.convertMismatchedNewFiles = value } }
+                ))
             }
-            Toggle(L("Preserve metadata when the format allows it"), isOn: Binding(
-                get: { model.settings.conversion.preserveMetadata },
-                set: { value in model.updateSettings { $0.conversion.preserveMetadata = value } }
-            ))
-            Toggle(L("Use hardware acceleration"), isOn: Binding(
-                get: { model.settings.conversion.hardwareAcceleration },
-                set: { value in model.updateSettings { $0.conversion.hardwareAcceleration = value } }
-            ))
-            Toggle(L("Offer to convert new files whose extension does not match their contents"), isOn: Binding(
-                get: { model.settings.conversion.convertMismatchedNewFiles },
-                set: { value in model.updateSettings { $0.conversion.convertMismatchedNewFiles = value } }
-            ))
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+    }
+
+    private func qualityRow(_ title: String, value: Binding<Double>) -> some View {
+        let percentage = value.wrappedValue.formatted(.percent.precision(.fractionLength(0)).locale(Localization.locale))
+        return LabeledContent(title) {
+            HStack(spacing: 12) {
+                Slider(value: value, in: 0.3...1) { Text(title) }
+                    .labelsHidden()
+                    .accessibilityValue(percentage)
+                Text(percentage)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 44, alignment: .trailing)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func qualityBinding(_ keyPath: WritableKeyPath<ConversionDefaults, Double>) -> Binding<Double> {
+        Binding(
+            get: { model.settings.conversion[keyPath: keyPath] },
+            set: { value in model.updateSettings { $0.conversion[keyPath: keyPath] = value } }
+        )
     }
 }
 
 struct FormatSettingsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var query = ""
+    @FocusState private var searchFocused: Bool
+
+    private var searchTerm: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var groups: [(category: FormatCategory, formats: [FormatDescriptor])] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let needle = searchTerm.lowercased()
         let order: [FormatCategory] = [
             .image, .audio, .video, .document, .email, .spreadsheet, .config, .geo, .palette,
             .archive, .subtitle, .font, .model, .certificate, .folder, .ebook
@@ -319,8 +339,9 @@ struct FormatSettingsView: View {
                 .filter { $0.category == category }
                 .filter { descriptor in
                     guard !needle.isEmpty else { return true }
-                    let names = ([descriptor.id.rawValue] + descriptor.extensions).joined(separator: " ").lowercased()
-                    return names.contains(needle)
+                    return descriptor.id.rawValue.lowercased().contains(needle) || descriptor.extensions.contains {
+                        ".\($0.lowercased())".contains(needle)
+                    }
                 }
                 .sorted { $0.id.rawValue < $1.id.rawValue }
             return formats.isEmpty ? nil : (category, formats)
@@ -328,16 +349,21 @@ struct FormatSettingsView: View {
     }
 
     var body: some View {
+        let results = groups
         Form {
             Section {
-                TextField(L("Search formats"), text: $query)
-                HStack {
-                    Button(L("Enable all")) {
-                        model.updateSettings { $0.disabledFormats = [] }
-                    }
-                    Button(L("Turn all off")) {
-                        let ids = FormatRegistry.configurable.map(\.id.rawValue)
-                        model.updateSettings { $0.disabledFormats = ids }
+                searchField
+                if searchTerm.isEmpty {
+                    HStack {
+                        Button(L("Enable all")) {
+                            model.updateSettings { $0.disabledFormats = [] }
+                        }
+                        .disabled(model.settings.disabledFormats.isEmpty)
+                        Button(L("Turn all off")) {
+                            let ids = FormatRegistry.configurable.map(\.id.rawValue)
+                            model.updateSettings { $0.disabledFormats = ids }
+                        }
+                        .disabled(!FormatRegistry.configurable.contains { model.settings.allowsFormat($0.id) })
                     }
                 }
             } footer: {
@@ -345,7 +371,14 @@ struct FormatSettingsView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            ForEach(groups, id: \.category) { group in
+            if results.isEmpty {
+                ContentUnavailableView {
+                    Label(L("No matching formats"), systemImage: "magnifyingglass")
+                } description: {
+                    Text(searchTerm).lineLimit(2)
+                }
+            }
+            ForEach(results, id: \.category) { group in
                 Section {
                     ForEach(group.formats, id: \.id) { descriptor in
                         Toggle(isOn: binding(descriptor.id)) {
@@ -361,23 +394,49 @@ struct FormatSettingsView: View {
                     HStack {
                         Text(title(group.category))
                         Spacer()
-                        let enabled = group.formats.allSatisfy { model.settings.allowsFormat($0.id) }
-                        Button(enabled ? L("Turn off") : L("Turn on")) {
-                            let turnOn = !enabled
-                            model.updateSettings { settings in
-                                for descriptor in group.formats {
-                                    settings.setFormat(descriptor.id, enabled: turnOn)
+                        if searchTerm.isEmpty {
+                            let enabled = group.formats.allSatisfy { model.settings.allowsFormat($0.id) }
+                            Button(enabled ? L("Turn off") : L("Turn on")) {
+                                model.updateSettings { settings in
+                                    for descriptor in group.formats {
+                                        settings.setFormat(descriptor.id, enabled: !enabled)
+                                    }
                                 }
                             }
+                            .buttonStyle(.borderless)
+                            .font(.caption)
                         }
-                        .buttonStyle(.borderless)
-                        .font(.caption)
                     }
                 }
             }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("", text: $query, prompt: Text(L("Search formats")))
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(.leading)
+                .accessibilityLabel(L("Search formats"))
+                .focused($searchFocused)
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                    searchFocused = true
+                } label: {
+                    Label(L("Clear Search"), systemImage: "xmark.circle.fill")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .help(L("Clear Search"))
+            }
+        }
     }
 
     private func binding(_ id: FormatID) -> Binding<Bool> {
@@ -434,6 +493,7 @@ struct PerformanceSettingsView: View {
 
 struct HistorySettingsView: View {
     @EnvironmentObject private var model: AppModel
+    @State private var confirmingClear = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -443,62 +503,95 @@ struct HistorySettingsView: View {
                     set: { value in model.updateSettings { $0.backups.retainDays = value } }
                 ), in: 1...365) {
                     Text(L("Keep backups for \(model.settings.backups.retainDays) days"))
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 12)
                 Button(L("Clear History")) {
-                    model.coordinator.history.clear()
-                    model.refreshHistory()
+                    confirmingClear = true
                 }
-                .glassButton()
+                .buttonStyle(.bordered)
                 .fixedSize()
+                .disabled(model.history.isEmpty)
             }
-            Table(model.history) {
-                TableColumn(L("When")) { record in
-                    Text(record.createdAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Localization.locale)))
-                        .lineLimit(1)
-                }
-                .width(min: 100, ideal: 120)
-                TableColumn(L("Source")) { record in
-                    Text(URL(fileURLWithPath: record.sourcePath).lastPathComponent)
-                        .lineLimit(1)
-                }
-                .width(min: 80, ideal: 130)
-                TableColumn(L("Result")) { record in
-                    Text(record.error ?? record.targetFormats.joined(separator: ", "))
-                        .lineLimit(1)
-                }
-                .width(min: 80, ideal: 130)
-                TableColumn(L("Size")) { record in
-                    Text(ByteCountFormatter.string(fromByteCount: record.resultBytes, countStyle: .file))
-                        .lineLimit(1)
-                }
-                .width(min: 56, ideal: 70)
-                TableColumn("") { record in
-                    HStack(spacing: 8) {
-                        Button(L("Show")) {
-                            model.reveal(record.destinationPaths.first ?? record.sourcePath)
-                        }
-                        .fixedSize()
-                        if record.succeeded && !record.undone {
-                            Button(L("Undo")) { model.undo(record) }
-                                .fixedSize()
-                        }
-                    }
-                }
-                .width(min: 110, ideal: 120)
-            }
-            .tableStyle(.bordered)
-            .scrollContentBackground(.hidden)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
-                    .allowsHitTesting(false)
+            if model.history.isEmpty {
+                ContentUnavailableView(L("No recent conversions"), systemImage: "clock")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                historyTable
             }
         }
         .padding(20)
         .onAppear { model.refreshHistory() }
+        .alert(L("Clear conversion history?"), isPresented: $confirmingClear) {
+            Button(L("Clear History"), role: .destructive) {
+                model.coordinator.history.clear()
+                model.refreshHistory()
+            }
+            Button(L("Cancel"), role: .cancel) {}
+        } message: {
+            Text(L("Conversions in this history will no longer be available to undo."))
+        }
+    }
+
+    private var historyTable: some View {
+        Table(model.history) {
+            TableColumn(L("When")) { record in
+                let timestamp = record.createdAt.formatted(
+                    Date.FormatStyle(date: .numeric, time: .shortened).locale(Localization.locale)
+                )
+                Text(timestamp)
+                    .font(.callout)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .help(timestamp)
+            }
+            .width(min: 104, ideal: 124)
+            TableColumn(L("Source")) { record in
+                Text(URL(fileURLWithPath: record.sourcePath).lastPathComponent)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(record.sourcePath)
+            }
+            .width(min: 76, ideal: 140)
+            TableColumn(L("Result")) { record in
+                let result = record.error ?? record.targetFormats.joined(separator: ", ")
+                Text(result)
+                    .lineLimit(1)
+                    .help(result)
+            }
+            .width(min: 70, ideal: 125)
+            TableColumn(L("Size")) { record in
+                Text(record.succeeded ? ByteCountFormatter.string(fromByteCount: record.resultBytes, countStyle: .file) : "—")
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            .width(min: 48, ideal: 72)
+            TableColumn("") { record in
+                HStack(spacing: 8) {
+                    Button(L("Show")) {
+                        let path = record.undone ? record.sourcePath : (record.destinationPaths.first ?? record.sourcePath)
+                        model.reveal(path)
+                    }
+                    .help(L("Show in Finder"))
+                    .fixedSize()
+                    if record.succeeded && !record.undone && record.backupPath != nil {
+                        Button(L("Undo")) { model.undo(record) }
+                            .fixedSize()
+                    }
+                }
+                .buttonStyle(.borderless)
+                .controlSize(.small)
+            }
+            .width(min: 110, ideal: 120)
+        }
+        .tableStyle(.bordered)
+        .scrollContentBackground(.hidden)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        }
     }
 }
 
@@ -538,11 +631,20 @@ struct AboutSettingsView: View {
     }
 
     var body: some View {
+        GeometryReader { proxy in
+            ScrollView {
+                content
+                    .padding(24)
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            }
+        }
+    }
+
+    private var content: some View {
         VStack(spacing: 14) {
-            BrandMark(size: 96)
-                .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+            BrandMark(size: 80)
             Text("Renvert")
-                .font(.system(size: 26, weight: .bold))
+                .font(.largeTitle.bold())
             Text(L("A native macOS rename-to-convert utility. Files never leave this Mac."))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
@@ -566,22 +668,28 @@ struct AboutSettingsView: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 420)
                 if case .downloading(let fraction) = model.updatePhase {
-                    ProgressView(value: fraction ?? 0)
-                        .progressViewStyle(.linear)
-                        .frame(maxWidth: 280)
+                    Group {
+                        if let fraction {
+                            ProgressView(value: fraction)
+                        } else {
+                            ProgressView()
+                        }
+                    }
+                    .progressViewStyle(.linear)
+                    .frame(maxWidth: 280)
                 }
                 HStack(spacing: 8) {
                     Button(L("Check for Updates…")) {
                         model.updates.check(userInitiated: true)
                     }
-                    .glassButton()
+                    .buttonStyle(.bordered)
                     .disabled(updateBusy)
                     if case .available(let update) = model.updatePhase {
                         Button(L("Install Update")) {
                             model.updates.install(update)
                         }
                         .keyboardShortcut(.defaultAction)
-                        .glassButton(prominent: true)
+                        .buttonStyle(.borderedProminent)
                     }
                 }
                 .controlSize(.regular)
@@ -594,7 +702,5 @@ struct AboutSettingsView: View {
             }
             .padding(.top, 8)
         }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

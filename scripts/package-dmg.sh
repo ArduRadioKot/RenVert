@@ -36,10 +36,14 @@ python3 "$ROOT/scripts/make_dmg_background.py" \
   "$STAGE/.background/background.png" \
   "$STAGE/.background/background@2x.png"
 
-ICONSET="$WORK/Renvert.iconset"
-mkdir -p "$ICONSET"
-cp "$ROOT/Sources/Renvert/Assets.xcassets/AppIcon.appiconset"/icon_*.png "$ICONSET/"
-iconutil -c icns "$ICONSET" -o "$WORK/Renvert.icns"
+if [[ -f "$APP/Contents/Resources/AppIcon.icns" ]]; then
+  cp "$APP/Contents/Resources/AppIcon.icns" "$WORK/Renvert.icns"
+else
+  ICONSET="$WORK/Renvert.iconset"
+  mkdir -p "$ICONSET"
+  cp "$ROOT/Sources/Renvert/Assets.xcassets/AppIcon.appiconset"/icon_*.png "$ICONSET/"
+  iconutil -c icns "$ICONSET" -o "$WORK/Renvert.icns"
+fi
 
 ditto "$APP" "$STAGE/Renvert.app"
 ln -s /Applications "$STAGE/Applications"

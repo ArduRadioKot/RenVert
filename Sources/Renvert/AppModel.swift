@@ -69,7 +69,7 @@ final class AppModel: ObservableObject {
             .store(in: &updateObservers)
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            if self.settings.monitoringEnabled {
+            if self.isMonitoring {
                 self.startWatching()
             }
         }
@@ -77,13 +77,15 @@ final class AppModel: ObservableObject {
 
     /// Touching each folder triggers the macOS privacy prompt; FSEvents stays silent for folders the app may not read.
     func startWatching() {
+        guard isMonitoring, settings.hasCompletedOnboarding else { return }
         let folders = settings.folders.filter(\.enabled).map(\.path)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let blocked = folders.filter { path in
                 (try? FileManager.default.contentsOfDirectory(atPath: path)) == nil
             }
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, self.isMonitoring,
+                      self.settings.folders.filter(\.enabled).map(\.path) == folders else { return }
                 self.blockedFolders = blocked
                 for path in blocked {
                     AppLog.error("No access to \(path)")
@@ -125,10 +127,11 @@ final class AppModel: ObservableObject {
         }
         // Restarting FSEvents and re-probing folder access is expensive; sliders fire on every step.
         let watchChanged = old.monitoringEnabled != settings.monitoringEnabled
+            || old.hasCompletedOnboarding != settings.hasCompletedOnboarding
             || old.folders != settings.folders
             || old.excludedPaths != settings.excludedPaths
         if watchChanged {
-            if settings.monitoringEnabled {
+            if isMonitoring {
                 startWatching()
             } else {
                 coordinator.stopMonitoring()

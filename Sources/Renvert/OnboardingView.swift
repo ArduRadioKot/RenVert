@@ -12,78 +12,110 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            BrandMark(size: 72)
-                .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
-                .padding(.bottom, 18)
-
-            Text(L("Rename to convert"))
-                .font(.system(size: 26, weight: .bold))
-                .padding(.bottom, 8)
-
-            Text(L("Change a file’s extension in Finder. Renvert converts the actual contents, keeps a backup, and stays in the menu bar."))
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 22)
-
-            GlassModule(title: L("Folders to watch"), spacing: 2) {
-                folderRow(L("Desktop"), symbol: "menubar.dock.rectangle", isOn: $desktop)
-                folderRow(L("Downloads"), symbol: "arrow.down.circle.fill", isOn: $downloads)
-                folderRow(L("Documents"), symbol: "doc.fill", isOn: $documents)
+            ScrollView {
+                VStack(spacing: 22) {
+                    introduction
+                    folderSelection
+                }
+                .padding(.horizontal, 28)
+                .padding(.top, 24)
+                .padding(.bottom, 16)
+                .frame(maxWidth: .infinity)
             }
 
-            Text(L("Renvert asks for folder access only for the locations you select. Full Disk Access is optional and only needed to watch locations outside those folders."))
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 14)
-                .padding(.horizontal, 8)
-
-            Spacer(minLength: 20)
-
-            Button {
-                let home = FileManager.default.homeDirectoryForCurrentUser
-                var folders: [WatchedFolder] = []
-                if desktop { folders.append(WatchedFolder(path: home.appendingPathComponent("Desktop").path)) }
-                if downloads { folders.append(WatchedFolder(path: home.appendingPathComponent("Downloads").path)) }
-                if documents { folders.append(WatchedFolder(path: home.appendingPathComponent("Documents").path)) }
-                model.completeOnboarding(selected: folders)
-                NotificationCenter.default.post(name: .renvertCloseOnboarding, object: nil)
-            } label: {
-                Text(L("Start Watching"))
+            Button(action: complete) {
+                Text(desktop || downloads || documents
+                     ? L("Start Watching")
+                     : L("Continue Without Folders"))
                     .frame(maxWidth: .infinity)
             }
             .keyboardShortcut(.defaultAction)
-            .glassButton(prominent: true)
-            .controlSize(.extraLarge)
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 16)
         }
-        .padding(.horizontal, 32)
-        .padding(.top, 40)
-        .padding(.bottom, 28)
-        .frame(width: 460, height: 560)
+        .frame(maxWidth: 460, maxHeight: .infinity)
+    }
+
+    private var introduction: some View {
+        VStack(spacing: 8) {
+            BrandMark(size: 64)
+                .accessibilityHidden(true)
+            Text(L("Rename to convert"))
+                .font(.system(size: 26, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(L("Change a file’s extension in Finder. Renvert converts the actual contents, keeps a backup, and stays in the menu bar."))
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 8) {
+                Text(verbatim: "photo.heic")
+                    .foregroundStyle(.secondary)
+                Image(systemName: "arrow.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(verbatim: "photo.jpg")
+            }
+            .font(.callout.weight(.medium))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityElement(children: .combine)
+            .padding(.top, 4)
+        }
+        .multilineTextAlignment(.center)
+    }
+
+    private var folderSelection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L("Folders to watch"))
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+
+            VStack(spacing: 6) {
+                folderRow(L("Desktop"), symbol: "menubar.dock.rectangle", isOn: $desktop)
+                folderRow(L("Downloads"), symbol: "arrow.down.circle", isOn: $downloads)
+                folderRow(L("Documents"), symbol: "doc", isOn: $documents)
+            }
+            .padding(10)
+            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+
+            Text(L("macOS may ask for access to the folders you select."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func folderRow(_ title: String, symbol: String, isOn: Binding<Bool>) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 24, height: 24)
-                .background(Color.blue.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            Text(title)
-                .font(.system(size: 13))
-            Spacer(minLength: 8)
-            Toggle(title, isOn: isOn)
-                .toggleStyle(.switch)
-                .labelsHidden()
-                .controlSize(.small)
+        Toggle(isOn: isOn) {
+            Label {
+                Text(title)
+            } icon: {
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 4)
+        .toggleStyle(.switch)
+        .controlSize(.small)
+        .frame(minHeight: 24)
+    }
+
+    private func complete() {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let selected = [("Desktop", desktop), ("Downloads", downloads), ("Documents", documents)]
+        let folders = selected.compactMap { name, isSelected in
+            isSelected ? WatchedFolder(path: home.appendingPathComponent(name).path) : nil
+        }
+        model.completeOnboarding(selected: folders)
+        NotificationCenter.default.post(name: .renvertCloseOnboarding, object: nil)
     }
 }
 

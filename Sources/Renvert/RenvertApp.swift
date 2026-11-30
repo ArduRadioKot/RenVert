@@ -56,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A menu bar app has no windows most of the time; without this macOS quietly kills it to reclaim memory.
         ProcessInfo.processInfo.disableAutomaticTermination("Renvert watches folders from the menu bar")
+        statusBar.onVisibilityChange = { [weak self] _ in self?.updateConfirmationVisibility() }
         statusBar.install(model: model)
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
@@ -81,14 +82,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         model.$pendingQueue
+            .map { $0.first?.id }
+            .removeDuplicates()
             .receive(on: RunLoop.main)
-            .sink { [weak self] queue in
-                if queue.isEmpty {
-                    self?.confirmPanel?.orderOut(nil)
-                } else {
-                    self?.presentConfirmation()
-                }
-            }
+            .sink { [weak self] _ in self?.updateConfirmationVisibility() }
             .store(in: &observers)
 
         if model.showOnboarding {
@@ -149,7 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let window = makeWindow(
             OnboardingView(),
-            size: NSSize(width: 460, height: 560),
+            size: NSSize(width: 460, height: 450),
             style: [.titled, .closable]
         )
         window.makeKeyAndOrderFront(nil)
@@ -175,13 +172,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow = window
     }
 
+    private func updateConfirmationVisibility() {
+        guard !statusBar.isShowingMenu, model.pendingConfirmation != nil else {
+            confirmPanel?.orderOut(nil)
+            return
+        }
+        guard confirmPanel?.isVisible != true else { return }
+        presentConfirmation()
+    }
+
     private func presentConfirmation() {
         let panel: NSPanel
         if let existing = confirmPanel {
             panel = existing
         } else {
             panel = ConfirmationPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 340, height: 460),
+                contentRect: NSRect(x: 0, y: 0, width: 340, height: 280),
                 styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
                 backing: .buffered,
                 defer: false

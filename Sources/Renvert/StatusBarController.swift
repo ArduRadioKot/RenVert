@@ -10,8 +10,9 @@ final class StatusBarController: NSObject {
     private var panelObservers: [NSObjectProtocol] = []
     private var outsideClickMonitor: Any?
     private var localClickMonitor: Any?
-    private var lastDismissal = Date.distantPast
     private weak var model: AppModel?
+    var onVisibilityChange: ((Bool) -> Void)?
+    var isShowingMenu: Bool { panel != nil }
 
     func install(model: AppModel) {
         self.model = model
@@ -45,20 +46,19 @@ final class StatusBarController: NSObject {
             dismissPanel()
             return
         }
-        // Clicking the status item also resigns the panel's key status; don't reopen it right away.
-        guard Date().timeIntervalSince(lastDismissal) > 0.25 else { return }
         presentPanel()
     }
 
     private func presentPanel() {
-        guard let model else { return }
+        guard let model, let (anchor, screen) = statusPlacement else { return }
+        let maxHeight = anchor.minY - screen.visibleFrame.minY - 14
         let content = GlassHost.make(
-            LocalizedRoot(model: model) { MenuBarView() },
+            LocalizedRoot(model: model) { MenuBarView(maxHeight: maxHeight) },
             cornerRadius: Self.panelCornerRadius,
             fitsContent: true
         )
         let panel = MenuPanel(
-            contentRect: NSRect(origin: .zero, size: Self.pixelSize(content.fittingSize)),
+            contentRect: NSRect(origin: .zero, size: Self.pixelSize(content.fittingSize, scale: screen.backingScaleFactor)),
             styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -80,11 +80,14 @@ final class StatusBarController: NSObject {
 
         let center = NotificationCenter.default
         panelObservers = [
-            center.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
+            center.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self, weak panel] _ in
                 // Resigning key also happens on the mouse-down that presses a button.
                 // Closing immediately cancels that press, so decide on the next turn.
                 DispatchQueue.main.async {
-                    MainActor.assumeIsolated { self?.dismissIfPointerIsOutside() }
+                    MainActor.assumeIsolated {
+                        guard let panel, self?.panel === panel else { return }
+                        self?.dismissIfPointerIsOutside()
+                    }
                 }
             },
             center.addObserver(forName: NSWindow.didResizeNotification, object: panel, queue: .main) { [weak self] _ in
@@ -96,23 +99,30 @@ final class StatusBarController: NSObject {
                 }
             }
         ]
-        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self, weak panel] _ in
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.dismissIfPointerIsOutside() }
+                MainActor.assumeIsolated {
+                    guard let panel, self?.panel === panel else { return }
+                    self?.dismissPanel()
+                }
             }
         }
-        localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+        localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self, weak panel] event in
+            guard let self, let panel, event.window !== panel else { return event }
+            // Let the status button handle its own click, including immediate reopens.
+            if event.type == .leftMouseDown,
+               self.statusPlacement?.0.contains(NSEvent.mouseLocation) == true { return event }
             // Defer so this callback is not still on the stack when the monitor is removed,
-            // and so the button receives the press before the panel decides to close.
+            // and so the destination receives the press before the panel closes.
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.dismissIfPointerIsOutside() }
+                MainActor.assumeIsolated {
+                    if self.panel === panel { self.dismissPanel() }
+                }
             }
             return event
         }
 
-        panel.ignoresMouseEvents = false
-        panel.alphaValue = 1
-        content.alphaValue = 1
+        onVisibilityChange?(true)
         panel.makeKeyAndOrderFront(nil)
         // AppKit rebuilds the frame view as the panel becomes key, and that frame is black until cleared again.
         GlassHost.clearFrame(of: panel, cornerRadius: Self.panelCornerRadius)
@@ -131,7 +141,11 @@ final class StatusBarController: NSObject {
     /// and has to reach that button; closing here used to cancel the press.
     private func dismissIfPointerIsOutside() {
         guard let panel else { return }
-        let inside = panel.frame.contains(NSEvent.mouseLocation)
+        let pointer = NSEvent.mouseLocation
+        if NSEvent.pressedMouseButtons & 1 != 0, statusPlacement?.0.contains(pointer) == true {
+            return
+        }
+        let inside = panel.frame.contains(pointer)
         if inside && (panel.isKeyWindow || NSEvent.pressedMouseButtons != 0) {
             return
         }
@@ -141,7 +155,6 @@ final class StatusBarController: NSObject {
     private func dismissPanel() {
         guard let panel else { return }
         self.panel = nil
-        lastDismissal = Date()
         panelObservers.forEach(NotificationCenter.default.removeObserver)
         panelObservers = []
         if let outsideClickMonitor {
@@ -152,21 +165,14 @@ final class StatusBarController: NSObject {
             NSEvent.removeMonitor(localClickMonitor)
             self.localClickMonitor = nil
         }
-        let fadingView = panel.contentView
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.12
-            fadingView?.animator().alphaValue = 0
-        } completionHandler: {
-            panel.orderOut(nil)
-            fadingView?.alphaValue = 1
-        }
+        panel.orderOut(nil)
+        onVisibilityChange?(false)
     }
 
     /// Keeps the panel's top edge pinned under the status item while its content grows or shrinks.
     private func positionPanel() {
-        guard let panel, let button = item?.button, let buttonWindow = button.window else { return }
-        let anchor = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
-        let visible = (buttonWindow.screen ?? NSScreen.main)?.visibleFrame ?? anchor
+        guard let panel, let (anchor, screen) = statusPlacement else { return }
+        let visible = screen.visibleFrame
         let size = panel.frame.size
         let margin: CGFloat = 8
         let x = min(max(anchor.midX - size.width / 2, visible.minX + margin), visible.maxX - size.width - margin)
@@ -177,9 +183,14 @@ final class StatusBarController: NSObject {
 
     private static let panelCornerRadius: CGFloat = 16
 
+    private var statusPlacement: (NSRect, NSScreen)? {
+        guard let button = item?.button, let window = button.window,
+              let screen = window.screen ?? NSScreen.main else { return nil }
+        return (window.convertToScreen(button.convert(button.bounds, to: nil)), screen)
+    }
+
     /// A fractional window size leaves a 1px black edge on a clear panel.
-    private static func pixelSize(_ size: NSSize) -> NSSize {
-        let scale = NSScreen.main?.backingScaleFactor ?? 2
+    private static func pixelSize(_ size: NSSize, scale: CGFloat) -> NSSize {
         return NSSize(
             width: (size.width * scale).rounded(.up) / scale,
             height: (size.height * scale).rounded(.up) / scale
@@ -219,20 +230,16 @@ private final class MenuPanel: NSPanel {
     override func frameRect(forContentRect contentRect: NSRect) -> NSRect { contentRect }
 
     override func setContentSize(_ size: NSSize) {
-        let snapped = Self.pixelSize(size)
+        let scale = backingScaleFactor
+        let snapped = NSSize(
+            width: (size.width * scale).rounded(.up) / scale,
+            height: (size.height * scale).rounded(.up) / scale
+        )
         let current = frame.size
         if abs(current.width - snapped.width) < 0.01, abs(current.height - snapped.height) < 0.01 {
             return
         }
         super.setContentSize(snapped)
-    }
-
-    private static func pixelSize(_ size: NSSize) -> NSSize {
-        let scale = max((NSScreen.main)?.backingScaleFactor ?? 2, 1)
-        return NSSize(
-            width: (size.width * scale).rounded(.up) / scale,
-            height: (size.height * scale).rounded(.up) / scale
-        )
     }
 
     override func cancelOperation(_ sender: Any?) {

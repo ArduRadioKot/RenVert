@@ -124,42 +124,6 @@ enum GlassHost {
     }
 }
 
-extension View {
-    /// Liquid Glass button on macOS 26, the standard bordered button before it.
-    @ViewBuilder
-    func glassButton(prominent: Bool = false) -> some View {
-        if #available(macOS 26, *) {
-            if prominent {
-                buttonStyle(.glassProminent)
-            } else {
-                buttonStyle(.glass)
-            }
-        } else if prominent {
-            buttonStyle(.borderedProminent)
-        } else {
-            buttonStyle(.bordered)
-        }
-    }
-
-    /// Glass platter on macOS 26, a soft translucent fill before it.
-    @ViewBuilder
-    func glassPlatter(cornerRadius: CGFloat = 12) -> some View {
-        if #available(macOS 26, *) {
-            glassEffect(.regular.tint(.white.opacity(0.06)), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        } else {
-            background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Color.primary.opacity(0.05))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-                    .allowsHitTesting(false)
-            )
-        }
-    }
-}
-
 enum AppActivation {
     static func reveal() {
         NSApp.activate(ignoringOtherApps: true)
@@ -190,7 +154,7 @@ struct GlassModule<Content: View>: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassPlatter()
+        .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
@@ -203,9 +167,10 @@ struct AccessWarning: View {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .frame(width: 26, height: 26)
-                        .background(Color.orange.gradient, in: Circle())
+                        .background(.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 7))
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 6) {
                         Text(L("No access to some folders"))
                             .font(.system(size: 13, weight: .semibold))
@@ -233,10 +198,10 @@ struct AccessWarning: View {
     @ViewBuilder
     private var actions: some View {
         Button(L("Open Settings")) { model.openPrivacySettings() }
-            .glassButton(prominent: true)
+            .buttonStyle(.bordered)
             .fixedSize()
         Button(L("Check Again")) { model.startWatching() }
-            .glassButton()
+            .buttonStyle(.bordered)
             .fixedSize()
     }
 }
@@ -250,9 +215,10 @@ struct ErrorBanner: View {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "exclamationmark")
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .frame(width: 26, height: 26)
-                        .background(Color.red.gradient, in: Circle())
+                        .background(.red.opacity(0.18), in: RoundedRectangle(cornerRadius: 7))
+                        .accessibilityHidden(true)
                     Text(message)
                         .font(.system(size: 12))
                         .fixedSize(horizontal: false, vertical: true)
@@ -264,8 +230,11 @@ struct ErrorBanner: View {
                             .font(.system(size: 15))
                             .symbolRenderingMode(.hierarchical)
                             .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.borderless)
+                    .help(L("Dismiss"))
                     .accessibilityLabel(L("Dismiss"))
                 }
             }
@@ -286,6 +255,5 @@ struct HoverHighlight: ViewModifier {
             )
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .onHover { hovering = $0 }
-            .animation(.easeOut(duration: 0.12), value: hovering)
     }
 }

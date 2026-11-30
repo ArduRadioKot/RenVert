@@ -141,12 +141,72 @@
         }
       }
     },
+    "Clear conversion history?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистить историю конвертаций?"
+          }
+        }
+      }
+    },
+    "Clear Search": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистить поиск"
+          }
+        }
+      }
+    },
     "Clear History": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Очистить историю"
+          }
+        }
+      }
+    },
+    "Continue Without Folders": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжить без папок"
+          }
+        }
+      }
+    },
+    "Conversion complete": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Конвертация завершена"
+          }
+        }
+      }
+    },
+    "Conversion undone": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Конвертация отменена"
+          }
+        }
+      }
+    },
+    "Conversions in this history will no longer be available to undo.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Конвертации из этой истории больше нельзя будет отменить."
           }
         }
       }
@@ -478,7 +538,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Какие папки смотреть"
+            "value": "Папки для отслеживания"
           }
         }
       }
@@ -711,6 +771,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нет ожидающих конвертаций"
+          }
+        }
+      }
+    },
+    "More Options": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Другие действия"
+          }
+        }
+      }
+    },
+    "No matching formats": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подходящих форматов нет"
           }
         }
       }
@@ -955,12 +1035,22 @@
         }
       }
     },
+    "macOS may ask for access to the folders you select.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS может запросить доступ к выбранным папкам."
+          }
+        }
+      }
+    },
     "Rename to convert": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Переименуйте, конвертируется"
+            "value": "Переименуйте файл"
           }
         }
       }
@@ -1070,7 +1160,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Исходный файл"
+            "value": "Файл"
           }
         }
       }
@@ -1081,6 +1171,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Распознавание речи недоступно для %@."
+          }
+        }
+      }
+    },
+    "Output formats": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Форматы результата"
+          }
+        }
+      }
+    },
+    "Source format": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Исходный формат"
           }
         }
       }

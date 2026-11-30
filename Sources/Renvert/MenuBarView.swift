@@ -6,66 +6,32 @@ import RenvertCore
 
 struct MenuBarView: View {
     @EnvironmentObject private var model: AppModel
+    @State private var contentHeight: CGFloat?
+    var maxHeight: CGFloat = 600
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             header
-                .padding(.horizontal, MenuMetrics.inset)
-                .padding(.top, 4)
+                .padding(.horizontal, MenuMetrics.rowInset)
+                .frame(height: 36)
 
-            AccessWarning()
-                .padding(.horizontal, MenuMetrics.inset)
-            ErrorBanner()
-                .padding(.horizontal, MenuMetrics.inset)
-
-            if !model.activeTasks.isEmpty {
-                MenuSection(title: L("In progress")) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(model.activeTasks) { task in
-                            HStack(spacing: 10) {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .frame(width: 26, height: 26)
-                                Text(task.name)
-                                    .font(.system(size: 13))
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                Spacer(minLength: 8)
-                                Button {
-                                    model.cancel(task.id)
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 15))
-                                        .symbolRenderingMode(.hierarchical)
-                                        .foregroundStyle(.secondary)
-                                }
-                                .buttonStyle(.plain)
-                                .help(L("Cancel"))
-                                .accessibilityLabel(L("Cancel"))
-                            }
-                        }
-                        if model.activeTasks.count > 1 {
-                            Button(L("Cancel All"), role: .destructive) { model.cancelAll() }
-                                .glassButton()
-                                .controlSize(.small)
-                        }
-                    }
-                }
-            }
-
-            if let pending = model.pendingConfirmation {
-                ConversionPrompt(pending: pending)
-                    .id(pending.id)
+            // Keep one instance of the content so expanding the conversion options
+            // can enable scrolling without resetting the options or focus.
+            ScrollView {
+                menuContent
                     .padding(.horizontal, 4)
+                    .padding(.vertical, 2)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height.rounded(.up)
+                    } action: { height in
+                        contentHeight = height
+                    }
             }
+            .frame(height: min(contentHeight ?? 100, max(44, maxHeight - MenuMetrics.chromeHeight)))
 
-            MenuSection(title: L("Recent"), spacing: 2) {
-                recentList
-            }
-
-            updateRow
             Divider()
-                .padding(.horizontal, MenuMetrics.inset)
+                .padding(.horizontal, MenuMetrics.rowInset)
+                .frame(height: 1)
             footer
         }
         .padding(.horizontal, 6)
@@ -77,28 +43,75 @@ struct MenuBarView: View {
         }
     }
 
+    private var menuContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            AccessWarning()
+            ErrorBanner()
+
+            if let pending = model.pendingConfirmation {
+                ConversionPrompt(pending: pending)
+                    .id(pending.id)
+                    .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
+            }
+
+            if !model.activeTasks.isEmpty {
+                MenuSection(title: L("In progress")) { activeList }
+            }
+
+            MenuSection(title: L("Recent")) { recentList }
+            updateRow
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var activeList: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(model.activeTasks) { task in
+                HStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityHidden(true)
+                        .frame(width: 26)
+                    Text(task.name)
+                        .font(.system(size: 13))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        model.cancel(task.id)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 15))
+                            .symbolRenderingMode(.hierarchical)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .help(L("Cancel"))
+                    .accessibilityLabel(L("Cancel"))
+                }
+                .padding(.horizontal, MenuMetrics.rowInset)
+            }
+            if model.activeTasks.count > 1 {
+                Button(L("Cancel All"), role: .destructive) { model.cancelAll() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .padding(.horizontal, MenuMetrics.rowInset)
+            }
+        }
+    }
+
     private var header: some View {
         HStack(spacing: 12) {
             BrandMark(size: 36)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Renvert")
-                    .font(.system(size: 15, weight: .semibold))
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(model.isMonitoring ? Color.green : Color.secondary.opacity(0.5))
-                        .frame(width: 6, height: 6)
-                    Text(model.isMonitoring ? L("Watching folders") : L("Monitoring paused"))
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
+            Text("Renvert")
+                .font(.system(size: 15, weight: .semibold))
             Spacer(minLength: 8)
             Toggle(isOn: Binding(
                 get: { model.isMonitoring },
                 set: { _ in model.toggleMonitoring() }
             )) {
-                Text(model.isMonitoring ? L("Pause Monitoring") : L("Resume Monitoring"))
+                Text(L("Watch folders"))
             }
             .toggleStyle(.switch)
             .labelsHidden()
@@ -115,20 +128,20 @@ struct MenuBarView: View {
                 model.updates.install(update)
             } label: {
                 Label(String(format: L("Update to %@"), update.version), systemImage: "arrow.down.circle")
+                    .frame(maxWidth: .infinity)
             }
-            .glassButton(prominent: true)
+            .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, MenuMetrics.inset)
+            .padding(.horizontal, MenuMetrics.rowInset)
         case .downloading(let fraction):
             VStack(alignment: .leading, spacing: 6) {
                 Text(L("Downloading update…"))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-                ProgressView(value: fraction ?? 0)
+                ProgressView(value: fraction)
                     .progressViewStyle(.linear)
             }
-            .padding(.horizontal, MenuMetrics.inset)
+            .padding(.horizontal, MenuMetrics.rowInset)
         case .installing:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
@@ -136,7 +149,7 @@ struct MenuBarView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, MenuMetrics.inset)
+            .padding(.horizontal, MenuMetrics.rowInset)
         default:
             EmptyView()
         }
@@ -157,46 +170,29 @@ struct MenuBarView: View {
     private var recentList: some View {
         let recents = Array(model.history.prefix(5))
         if recents.isEmpty {
-            VStack(spacing: 6) {
-                Image(systemName: "tray")
-                    .font(.system(size: 20, weight: .light))
-                    .foregroundStyle(.tertiary)
-                Text(L("No recent conversions"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
+            Label(L("No recent conversions"), systemImage: "tray")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, MenuMetrics.rowInset)
+                .padding(.vertical, 10)
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(recents) { record in
                     RecentConversionRow(record: record)
-                        .padding(.horizontal, -MenuMetrics.inset)
                 }
             }
-            .animation(.easeOut(duration: 0.18), value: recents)
         }
-    }
-
-}
-
-struct FormatBadge: View {
-    let text: String
-
-    var body: some View {
-        Text(text.uppercased().prefix(4))
-            .font(.system(size: 9, weight: .bold, design: .rounded))
-            .foregroundStyle(.white)
-            .frame(width: 34, height: 34)
-            .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 }
 
 /// One finished conversion in the menu bar panel. Swipe left to remove it from the list.
 struct RecentConversionRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var model: AppModel
     let record: HistoryRecord
     @State private var offset: CGFloat = 0
+    @State private var dragStart: CGFloat?
     @StateObject private var trackpad = TrackpadSwipe()
 
     private let parked: CGFloat = 72
@@ -204,44 +200,39 @@ struct RecentConversionRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 10) {
-                statusIcon
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(URL(fileURLWithPath: record.sourcePath).lastPathComponent)
-                        .font(.system(size: 13))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text(record.error ?? record.targetFormats.joined(separator: ", "))
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 8)
-            }
-            .contentShape(Rectangle())
-            .onTapGesture {
+            Button {
                 if offset < 0 {
-                    withAnimation(.snappy(duration: 0.2)) { offset = 0 }
+                    snap(to: 0)
                 } else {
-                    model.reveal(record.destinationPaths.first ?? record.sourcePath)
+                    showInFinder()
                 }
+            } label: {
+                HStack(spacing: 10) {
+                    statusIcon
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(URL(fileURLWithPath: record.sourcePath).lastPathComponent)
+                            .font(.system(size: 13))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(record.error ?? record.targetFormats.joined(separator: ", "))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .gesture(drag)
             .help(L("Show in Finder"))
-            if record.succeeded && !record.undone {
+            if canUndo {
                 Button(L("Undo")) { model.undo(record) }
-                    .glassButton()
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
             }
         }
         .modifier(HoverHighlight())
-        .onHover { inside in
-            if inside {
-                trackpad.arm()
-            } else {
-                trackpad.disarm()
-            }
-        }
         .offset(x: offset)
         .overlay(alignment: .trailing) {
             let revealed = max(0, -offset)
@@ -252,23 +243,52 @@ struct RecentConversionRow: View {
                     Image(systemName: "trash")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.white)
-                        .frame(width: revealed, height: 36)
+                        .frame(width: parked)
+                        .frame(maxHeight: .infinity)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .frame(width: revealed, alignment: .leading)
                 .background(Color.red, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .clipped()
+                .contentShape(Rectangle())
+                .accessibilityHidden(revealed < 28)
+                .allowsHitTesting(revealed >= 28)
                 .accessibilityLabel(L("Remove"))
                 .help(L("Remove"))
             }
         }
         .clipped()
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if inside {
+                trackpad.arm()
+            } else {
+                trackpad.disarm()
+            }
+        }
+        .contextMenu {
+            Button(L("Show in Finder")) {
+                showInFinder()
+            }
+            if canUndo {
+                Button(L("Undo")) { model.undo(record) }
+            }
+            Button(L("Remove"), role: .destructive) { model.dismissHistory(record) }
+        }
         .onAppear { bindTrackpad() }
         .onChange(of: offset) { _, _ in bindTrackpad() }
         .onDisappear { trackpad.disarm() }
     }
 
+    private var canUndo: Bool { record.succeeded && !record.undone && record.backupPath != nil }
+
+    private func showInFinder() {
+        model.reveal(record.undone ? record.sourcePath : (record.destinationPaths.first ?? record.sourcePath))
+    }
+
     private func bindTrackpad() {
-        trackpad.onChange = { offset = min(0, $0) }
+        trackpad.onChange = { move(to: $0) }
         trackpad.onEnd = { settle($0) }
         trackpad.currentOffset = { offset }
     }
@@ -277,25 +297,34 @@ struct RecentConversionRow: View {
         if width < -commit {
             model.dismissHistory(record)
         } else if width < -36 {
-            withAnimation(.snappy(duration: 0.2)) { offset = -parked }
+            snap(to: -parked)
         } else {
-            withAnimation(.snappy(duration: 0.2)) { offset = 0 }
+            snap(to: 0)
         }
     }
 
+    private func move(to position: CGFloat) {
+        let overshoot = max(0, -position - commit)
+        offset = max(-commit, min(0, position)) - parked * overshoot / (parked + overshoot)
+    }
+
+    private func snap(to position: CGFloat) {
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) { offset = position }
+    }
+
     private var drag: some Gesture {
-        DragGesture(minimumDistance: 8, coordinateSpace: .local)
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { value in
-                guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                offset = min(0, value.translation.width)
+                if dragStart == nil {
+                    guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                    dragStart = offset
+                }
+                move(to: (dragStart ?? 0) + value.translation.width)
             }
             .onEnded { value in
-                let width = value.translation.width
-                guard abs(width) > abs(value.translation.height), width < 0 else {
-                    settle(0)
-                    return
-                }
-                settle(width)
+                defer { dragStart = nil }
+                guard let dragStart else { return }
+                settle(dragStart + value.translation.width)
             }
     }
 
@@ -310,13 +339,14 @@ struct RecentConversionRow: View {
             tint = .gray
         } else {
             symbol = "checkmark"
-            tint = .green
+            tint = .accentColor
         }
         return Image(systemName: symbol)
             .font(.system(size: 11, weight: .bold))
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
             .frame(width: 26, height: 26)
-            .background(tint.gradient, in: Circle())
+            .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 7))
+            .accessibilityLabel(record.succeeded ? (record.undone ? L("Conversion undone") : L("Conversion complete")) : L("Conversion failed"))
     }
 }
 
@@ -341,11 +371,11 @@ final class TrackpadSwipe: ObservableObject {
 
     func disarm() {
         if tracking {
-            let width = base + moved
             tracking = false
             moved = 0
-            onEnd?(width)
+            onEnd?(base)
         }
+        ignoreMomentum = false
         if let monitor {
             NSEvent.removeMonitor(monitor)
             self.monitor = nil
@@ -382,7 +412,7 @@ final class TrackpadSwipe: ObservableObject {
         if event.phase == .ended || event.phase == .cancelled {
             tracking = false
             ignoreMomentum = true
-            let final = width
+            let final = event.phase == .cancelled ? base : width
             moved = 0
             onEnd?(final)
         }
@@ -395,28 +425,26 @@ final class TrackpadSwipe: ObservableObject {
 }
 
 enum MenuMetrics {
-    /// Text inset from the panel edge, matching the hover highlight's own padding.
-    static let inset: CGFloat = 8
+    static let rowInset: CGFloat = 8
+    static let commandHeight: CGFloat = 28
+    // Header, separator, two commands, stack spacing and panel padding.
+    static let chromeHeight: CGFloat = 36 + 1 + 2 * commandHeight + 3 * 6 + 2 * 8
 }
 
 /// Menu section in the style of system menu bar extras: a small caption above flat rows.
 struct MenuSection<Content: View>: View {
     let title: String
-    var spacing: CGFloat = 10
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Divider()
             Text(title)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: spacing) {
-                content()
-            }
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, MenuMetrics.rowInset)
+            content()
         }
-        .padding(.horizontal, MenuMetrics.inset)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -426,7 +454,6 @@ struct MenuRow: View {
     let title: String
     var shortcut: String?
     let action: () -> Void
-    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
@@ -437,19 +464,27 @@ struct MenuRow: View {
                 if let shortcut {
                     Text(shortcut)
                         .font(.system(size: 13))
-                        .foregroundStyle(hovering ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.tertiary))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
             }
-            .foregroundStyle(hovering ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-            .padding(.horizontal, MenuMetrics.inset)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(hovering ? Color.accentColor : .clear)
-            )
+            .padding(.horizontal, MenuMetrics.rowInset)
+            .frame(height: MenuMetrics.commandHeight)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .buttonStyle(MenuCommandStyle())
+    }
+}
+
+private struct MenuCommandStyle: ButtonStyle {
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(
+                .primary.opacity(configuration.isPressed ? 0.14 : hovering ? 0.07 : 0),
+                in: RoundedRectangle(cornerRadius: 8)
+            )
+            .onHover { hovering = $0 }
     }
 }
